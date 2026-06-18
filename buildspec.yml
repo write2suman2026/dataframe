@@ -1,0 +1,58 @@
+version: 0.2
+
+env:
+  shell: bash
+  variables:
+    ARTIFACTORY_REPO_URL: "https://geaerospace.jfrog.io/artifactory/sim-maven-local-prod"
+  parameter-store:
+    ARTIFACTORY_USER: "av-csa-ng-sim-artifactory-user-id"
+    ARTIFACTORY_TOKEN: "av-csa-ng-sim-artifactory-token-value"
+
+phases:
+  install:
+    runtime-versions:
+      java: corretto21
+
+  pre_build:
+    on-failure: ABORT
+    commands:
+      - echo "Source Repo URL = ${CODEBUILD_SOURCE_REPO_URL}"
+      - echo "Build Start Time = ${CODEBUILD_START_TIME}"
+      - echo "WebHook Event = ${CODEBUILD_WEBHOOK_EVENT}"
+      - echo "Initiator = ${CODEBUILD_INITIATOR}"
+      - echo "Branch = ${CODEBUILD_SOURCE_VERSION}"
+      - echo "Commit ID = ${CODEBUILD_RESOLVED_SOURCE_VERSION}"
+      - echo "Build Number = ${CODEBUILD_BUILD_NUMBER}"
+      # Extract the pom version
+      - BUILD_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
+      # if the version already exists, fail the build
+      - ARTIFACT_CONTEXT=$(mvn help:evaluate -Dexpression=project.groupId -q -DforceStdout | tr '.' '/')
+      - ARTIFACT_ID=$(mvn help:evaluate -Dexpression=project.artifactId -q -DforceStdout)
+      - POM_URL=${ARTIFACTORY_REPO_URL}/${ARTIFACT_CONTEXT}/${ARTIFACT_ID}/${BUILD_VERSION}/${ARTIFACT_ID}-${BUILD_VERSION}.pom
+      - |-
+        if [ "$(curl -u $ARTIFACTORY_USER:$ARTIFACTORY_TOKEN -s -o /dev/null -w "%{http_code}" --head $POM_URL)" -eq 200 ]; then
+          echo "pre_build - [error] - Bump the version, since version ${BUILD_VERSION} already exists"
+          exit 1
+        fi
+      # Fail the build if there are formatting issues
+      - |-
+        if [ $CODEBUILD_WEBHOOK_EVENT = PULL_REQUEST_CREATED ] || [ $CODEBUILD_WEBHOOK_EVENT = PULL_REQUEST_UPDATED ] || [ $CODEBUILD_WEBHOOK_EVENT = PULL_REQUEST_REOPENED ]; then
+          mvn --no-transfer-progress --settings settings.xml --file pom.xml spotless:check
+        fi
+
+  build:
+    on-failure: ABORT
+    commands:
+      - mvn --no-transfer-progress --settings settings.xml dependency:resolve
+      - mvn --no-transfer-progress --settings settings.xml dependency:resolve-plugins
+      - mvn --no-transfer-progress --settings settings.xml -Dspotless.apply.skip clean install
+
+  post_build:
+    on-failure: ABORT
+    commands:
+      - |-
+        if [ "${CODEBUILD_WEBHOOK_EVENT}" = PUSH ]; then
+          echo BUILD_VERSION = $BUILD_VERSION
+          echo "post_build - [info] - Publishing on Artifactory"
+          mvn --settings settings.xml -Dspotless.apply.skip deploy
+        fi

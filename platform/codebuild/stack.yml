@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: Cloudformation stack for SIM Dataframe CodeBuild
+
+Parameters:
+  ApplicationName:
+    Type: String
+    Description: The name of the application to create a cluster for
+    Default: "av-csa-ng-sim-dataframe"
+  ApplicationLayer:
+    Description: An environment name that will be prefixed to resource names
+    Type: String
+    Default: services
+  Environment:
+    Description: An environment name that will be prefixed to resource names
+    Type: String
+    AllowedValues: [ dev, prod ]
+    Default: dev
+  UAI:
+    Description: UAI for SIM
+    Type: String
+    Default: UAI3055664
+  GitHubURL:
+    Description: HTTPS URL for GitHub Enterprise Repository
+    Type: String
+    Default: "https://github.com/ge-aero/ngtm-sim-dataframe"
+  Runtime:
+    Description: CodeBuild runtime
+    Type: String
+    Default: "al2-x86-5.0"
+  BuildVPC:
+    Description: VPC for which code will be built in.
+    Type: AWS::EC2::VPC::Id
+    Default: "vpc-05fd0f14b31b0eae8"
+  BuildSubnets:
+    Description: List of subnets for which code will be built in.
+    Type: CommaDelimitedList
+    Default: "subnet-07e800964dbb4e001,subnet-0a31932f35b57c1e8"
+  TeamDistributionList:
+    Description: Pipeline approval events will be published to an SNS topic.  Enter your teams distribution list which will be subscribed to this topic.
+    Type: String
+    Default: "SIMDevTeam@geaerospace.com"
+  TemplateURL:
+    Type: String
+    Description: URL of the standard pipeline template
+    Default: "https://av-csa-ng-sim-pipeline-artifacts.s3.us-east-1.amazonaws.com/master_pipeline_template/sim-codebuild-v4-event-based.yaml"
+
+Resources:
+  Pipeline:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Ref TemplateURL
+      Parameters:
+        ApplicationName: !Ref ApplicationName
+        UAI: !Ref UAI
+        GitHubURL: !Ref GitHubURL
+        Runtime: !Ref Runtime
+        BuildVPC: !Ref BuildVPC
+        BuildSubnets: !Join
+          - ","
+          - !Ref BuildSubnets
+        TeamDistributionList: !Ref TeamDistributionList
+      Tags:
+        - Key: uai
+          Value: !Ref UAI
+        - Key: env
+          Value: !Ref Environment
+        - Key: application
+          Value: "av-csa-ng-sim"
+        - Key: ApplicationLayer
+          Value: !Ref ApplicationLayer
+        - Key: OwnerTeamEmail
+          Value: !Ref TeamDistributionList
